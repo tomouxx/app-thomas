@@ -22,6 +22,7 @@ from cabinet.web.routes import dashboard as routes_dashboard
 from cabinet.web.routes import drafts as routes_drafts
 from cabinet.web.routes import inbox as routes_inbox
 from cabinet.web.routes import journal as routes_journal
+from cabinet.web.routes import meetings as routes_meetings
 
 ALLOWED_HOSTS = ["127.0.0.1", "localhost", "testserver"]
 LOCAL_ORIGIN_PREFIXES = ("http://127.0.0.1:", "http://localhost:")
@@ -70,6 +71,7 @@ def create_app() -> FastAPI:
     app.include_router(routes_journal.router)
     app.include_router(routes_dashboard.router)
     app.include_router(routes_inbox.router)
+    app.include_router(routes_meetings.router)
     # FastAPI 0.165 n'expose plus les routes d'un routeur inclus dans
     # `app.routes` : celles des brouillons sont ajoutées une à une, pour que
     # le contrat puisse les énumérer (tests/contrats/test_v1_07_brouillons.py).

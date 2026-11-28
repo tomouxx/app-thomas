@@ -5,25 +5,34 @@ L'agent traite les réunions qui ont au moins un `transcript` et aucun
 modèle local entre balises `<source>` et crée, dans une seule transaction, le
 compte rendu `version` 1 (état `brouillon`) et ses décisions et actions
 (`status` `ouvert`). Après l'extraction, chaque extrait est contrôlé contre
-la source sans modèle et `verified` porte le résultat (specs/06 §5) ; avant
-V2-06 `content_md` reste vide (specs/06 §4.3).
+la source sans modèle et `verified` porte le résultat (specs/06 §5) ;
+`content_md` reçoit le rendu Markdown de `render_minutes` (specs/06 §4.3,
+§7).
 
 `regenerate` refait l'extraction sur un compte rendu `brouillon`, remplace
 les décisions et actions des versions non validées et crée la version
 suivante ; un compte rendu `valide` ne se régénère pas (specs/06 §4.4).
+
+`validate_minutes` valide un compte rendu `brouillon` dont tous les extraits
+sont vérifiés : nouveau rendu, état `valide`, export dans `brouillons/`,
+brouillon de message `envoi_cr` et purge des audios selon le réglage
+(specs/06 §8.2).
 """
 
 from __future__ import annotations
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from cabinet import clock
 from cabinet.agents.base import AgentOutcome
+from cabinet.agents.transcription import purge_audio
+from cabinet.config import paths
 from cabinet.db.models import (
     ActionItem,
     Decision,
     DocStatus,
+    DraftKind,
     Meeting,
     Minutes,
     Transcript,
@@ -37,6 +46,8 @@ from cabinet.llm.prompts.minutes import (
 )
 from cabinet.llm.types import LLMError
 from cabinet.ports.llm import LLM
+from cabinet.services.drafts import create_draft
+from cabinet.services.minutes_render import render_minutes
 from cabinet.services.quotes import verify_quote
 
 _SUMMARY_MAX_WORDS = 120
@@ -127,6 +138,108 @@ def meeting_source(session: Session, meeting_id: int) -> str:
     return "\n\n".join(blocks)
 
 
+def validate_minutes(
+    session: Session, minutes_id: int, delete_audio: bool = True
+) -> Minutes:
+    """Valide un compte rendu `brouillon` (specs/06 §8.2).
+
+    Lève `ValidationBlocked` si le compte rendu est déjà validé ou si un
+    extrait reste à vérifier, sans rien modifier. Sinon : nouveau rendu dans
+    `content_md`, état `valide`, export `brouillons/AAAA-MM-JJ_cr_<id>.md`,
+    brouillon de message `envoi_cr` aux participants et, si `delete_audio`,
+    purge des audios traités de la réunion. L'appelant valide la session.
+    """
+    minutes = session.get(Minutes, minutes_id)
+    if minutes is None:
+        raise ValueError("Compte rendu inconnu.")
+    _ensure_validatable(session, minutes)
+    meeting = session.get(Meeting, minutes.meeting_id)
+    decisions = _minutes_decisions(session, minutes.id)
+    actions = _minutes_actions(session, minutes.id)
+    minutes.content_md = render_minutes(
+        meeting, minutes, decisions, actions, list(minutes.open_points), minutes.next_meeting
+    )
+    minutes.status = DocStatus.VALIDE
+    _write_export(meeting, minutes)
+    _create_envoi_cr(session, meeting, minutes)
+    if delete_audio:
+        purge_audio(session, meeting.id)
+    return minutes
+
+
+def _ensure_validatable(session: Session, minutes: Minutes) -> None:
+    """Lève `ValidationBlocked` si validé ou si un extrait reste à vérifier."""
+    if minutes.status == DocStatus.VALIDE:
+        raise ValidationBlocked("Ce compte rendu est déjà validé.")
+    pending = _unverified_count(session, minutes)
+    if pending:
+        raise ValidationBlocked(
+            f"{pending} élément(s) restent à vérifier. "
+            "Confirme-les ou supprime-les avant de valider."
+        )
+
+
+def _create_envoi_cr(session: Session, meeting: Meeting, minutes: Minutes) -> None:
+    """Brouillon `envoi_cr` aux participants (specs/06 §8.2, étape 6)."""
+    create_draft(
+        session,
+        kind=DraftKind.ENVOI_CR,
+        recipients=list(meeting.event.attendees) if meeting.event is not None else [],
+        subject=f"Compte rendu : {meeting.title}, {meeting.date.strftime('%d.%m.%Y')}",
+        body=minutes.content_md,
+        meeting_id=meeting.id,
+    )
+
+
+def _unverified_count(session: Session, minutes: Minutes) -> int:
+    """Décisions et actions du compte rendu dont l'extrait n'est pas vérifié."""
+    decisions = (
+        session.scalar(
+            select(func.count(Decision.id)).where(
+                Decision.minutes_id == minutes.id, Decision.verified.is_(False)
+            )
+        )
+        or 0
+    )
+    actions = (
+        session.scalar(
+            select(func.count(ActionItem.id)).where(
+                ActionItem.minutes_id == minutes.id, ActionItem.verified.is_(False)
+            )
+        )
+        or 0
+    )
+    return decisions + actions
+
+
+def _minutes_decisions(session: Session, minutes_id: int) -> list[Decision]:
+    """Les décisions d'un compte rendu, par `id` croissant."""
+    return list(
+        session.scalars(
+            select(Decision).where(Decision.minutes_id == minutes_id).order_by(Decision.id)
+        ).all()
+    )
+
+
+def _minutes_actions(session: Session, minutes_id: int) -> list[ActionItem]:
+    """Les actions d'un compte rendu, par `id` croissant."""
+    return list(
+        session.scalars(
+            select(ActionItem)
+            .where(ActionItem.minutes_id == minutes_id)
+            .order_by(ActionItem.id)
+        ).all()
+    )
+
+
+def _write_export(meeting: Meeting, minutes: Minutes) -> None:
+    """L'export `brouillons/AAAA-MM-JJ_cr_<id>.md` (specs/06 §8.2, étape 5)."""
+    folder = paths().drafts
+    folder.mkdir(parents=True, exist_ok=True)
+    name = f"{meeting.date:%Y-%m-%d}_cr_{minutes.id}.md"
+    (folder / name).write_text(minutes.content_md, encoding="utf-8")
+
+
 def _eligible_meetings(session: Session) -> list[Meeting]:
     """Réunions avec au moins un transcript et aucun compte rendu (specs/06 §4.3)."""
     return list(
@@ -170,12 +283,13 @@ def _create_minutes(
     """Le compte rendu et ses éléments, dans une seule transaction (specs/06 §4.3).
 
     Chaque extrait est contrôlé contre la source et `verified` porte le
-    résultat (specs/06 §5).
+    résultat (specs/06 §5) ; `content_md` reçoit le rendu Markdown une fois
+    les éléments créés (specs/06 §4.3, §7).
     """
     minutes = Minutes(
         meeting_id=meeting_id,
         version=version,
-        content_md="",  # rempli par le rendu Markdown (V2-06)
+        content_md="",  # rempli plus bas, une fois les éléments créés (specs/06 §7)
         summary=response.summary,
         open_points=list(response.open_points),
         next_meeting=response.next_meeting,
@@ -184,44 +298,57 @@ def _create_minutes(
     )
     session.add(minutes)
     session.flush()  # l'identifiant du compte rendu est nécessaire aux éléments
-    for item in response.decisions:
+    decisions = [
         _add_decision(session, meeting_id, minutes.id, item, source)
-    for item in response.actions:
+        for item in response.decisions
+    ]
+    actions = [
         _add_action_item(session, meeting_id, minutes.id, item, source)
+        for item in response.actions
+    ]
+    meeting = session.get(Meeting, meeting_id)
+    minutes.content_md = render_minutes(
+        meeting,
+        minutes,
+        decisions,
+        actions,
+        list(response.open_points),
+        response.next_meeting,
+    )
     session.commit()
     return minutes
 
 
 def _add_decision(
     session: Session, meeting_id: int, minutes_id: int, item: DecisionOut, source: str
-) -> None:
+) -> Decision:
     """Une décision et le contrôle de son extrait (specs/06 §5)."""
-    session.add(
-        Decision(
-            meeting_id=meeting_id,
-            minutes_id=minutes_id,
-            text=item.text,
-            quote=item.quote,
-            verified=_is_verified(item.quote, source),
-        )
+    decision = Decision(
+        meeting_id=meeting_id,
+        minutes_id=minutes_id,
+        text=item.text,
+        quote=item.quote,
+        verified=_is_verified(item.quote, source),
     )
+    session.add(decision)
+    return decision
 
 
 def _add_action_item(
     session: Session, meeting_id: int, minutes_id: int, item: ActionOut, source: str
-) -> None:
+) -> ActionItem:
     """Une action et le contrôle de son extrait (specs/06 §5)."""
-    session.add(
-        ActionItem(
-            meeting_id=meeting_id,
-            minutes_id=minutes_id,
-            description=item.description,
-            owner=item.owner,
-            due_date=item.due_date,
-            quote=item.quote,
-            verified=_is_verified(item.quote, source),
-        )
+    action = ActionItem(
+        meeting_id=meeting_id,
+        minutes_id=minutes_id,
+        description=item.description,
+        owner=item.owner,
+        due_date=item.due_date,
+        quote=item.quote,
+        verified=_is_verified(item.quote, source),
     )
+    session.add(action)
+    return action
 
 
 def _is_verified(quote: str, source: str) -> bool:

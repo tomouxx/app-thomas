@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+
+{% block titre %}Réunions — Cabinet{% endblock %}
+
+{% block contenu %}
+<h1>Réunions</h1>
+<p class="fenetre">Des 30 derniers jours aux 14 prochains, la plus récente d'abord.</p>
+{% if rows %}
+<table class="reunions">
+  <thead>
+    <tr>
+      <th>Réunion</th>
+      <th>Date</th>
+      <th>Compte rendu</th>
+      <th>Fiche de préparation</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for row in rows %}
+    <tr>
+      <td><a href="/reunions/{{ row.id }}">{{ row.title }}</a></td>
+      <td>{{ row.date_label }}{% if row.time_label %} à {{ row.time_label }}{% endif %}</td>
+      <td>{{ row.minutes_state }}{% if row.minutes_state == "brouillon" and row.unverified %} ({{ row.unverified }} à vérifier){% endif %}</td>
+      <td>{{ row.prep_state }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p>Aucune réunion dans la fenêtre.</p>
+{% endif %}
+{% endblock %}

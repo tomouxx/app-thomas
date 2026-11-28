@@ -1,0 +1,151 @@
+{% extends "base.html" %}
+
+{% block titre %}{{ meeting.title }} — Cabinet{% endblock %}
+
+{% block contenu %}
+<h1>{{ meeting.title }}</h1>
+<p class="entete">
+  {{ date_label }}{% if time_label %} à {{ time_label }}{% endif %}{% if location %} — {{ location }}{% endif %}
+</p>
+<p class="serie">{{ series_label }}</p>
+{% if attendees %}
+<p class="participants">Participants : {% for address in attendees %}{{ address }}{% if not loop.last %}, {% endif %}{% endfor %}</p>
+{% endif %}
+
+<section aria-label="Sources">
+  <h2>Sources</h2>
+  {% if sources.read %}
+  <ul class="sources-lues">
+    {% for source in sources.read %}
+    <li>{{ source.label }} — {{ source.name }} ({{ source.segments }} segments)</li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p>Aucune source lue.</p>
+  {% endif %}
+  {% if sources.unread %}
+  <ul class="sources-en-attente">
+    {% for item in sources.unread %}
+    <li>{{ item.name }}</li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>
+
+{% if prep_note %}
+<section aria-label="Fiche de préparation">
+  <h2>Fiche de préparation</h2>
+  <pre class="fiche">{{ prep_note }}</pre>
+</section>
+{% endif %}
+
+<section aria-label="Compte rendu">
+  {% if minutes is none %}
+  <p>Cette réunion n'a pas encore de compte rendu.</p>
+  {% else %}
+  <h2>Compte rendu — version {{ minutes.version }} ({{ minutes.status }})</h2>
+
+  {% if is_draft %}
+  <form method="post" action="/reunions/{{ meeting.id }}/resume">
+    <label for="resume-{{ minutes.id }}">Résumé</label>
+    <textarea id="resume-{{ minutes.id }}" name="summary" rows="4">{{ minutes.summary }}</textarea>
+    <button type="submit">Enregistrer le résumé</button>
+  </form>
+  {% else %}
+  <p class="resume">{{ minutes.summary }}</p>
+  {% endif %}
+
+  <h3>Décisions</h3>
+  {% if decisions %}
+  <ul class="decisions">
+    {% for decision in decisions %}
+    <li>
+      <p>{{ decision.text }}{% if not decision.verified %} (à vérifier){% endif %}</p>
+      <blockquote>{{ decision.quote }}</blockquote>
+      {% if is_draft %}
+      <form method="post" action="/reunions/{{ meeting.id }}/decisions/{{ decision.id }}">
+        <label for="decision-texte-{{ decision.id }}">Texte de la décision</label>
+        <input type="text" id="decision-texte-{{ decision.id }}" name="text" value="{{ decision.text }}">
+        <label for="decision-extrait-{{ decision.id }}">Extrait de la source</label>
+        <input type="text" id="decision-extrait-{{ decision.id }}" name="quote" value="{{ decision.quote }}">
+        <button type="submit">Enregistrer</button>
+      </form>
+      {% if not decision.verified %}
+      <form method="post" action="/reunions/{{ meeting.id }}/decisions/{{ decision.id }}/confirmer">
+        <button type="submit">Confirmer</button>
+      </form>
+      {% endif %}
+      <form method="post" action="/reunions/{{ meeting.id }}/decisions/{{ decision.id }}/supprimer">
+        <button type="submit">Supprimer</button>
+      </form>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p>Aucune décision relevée.</p>
+  {% endif %}
+
+  <h3>Actions</h3>
+  {% if actions %}
+  <ul class="actions">
+    {% for action in actions %}
+    <li>
+      <p>{{ action.description }}{% if not action.verified %} (à vérifier){% endif %}</p>
+      <blockquote>{{ action.quote }}</blockquote>
+      <p class="action-meta">Responsable : {{ action.owner or "non précisé" }} — Échéance :
+        {{ action.due_date.strftime("%d.%m.%Y") if action.due_date else "non précisée" }}</p>
+      {% if is_draft %}
+      <form method="post" action="/reunions/{{ meeting.id }}/actions/{{ action.id }}">
+        <label for="action-description-{{ action.id }}">Description</label>
+        <input type="text" id="action-description-{{ action.id }}" name="description" value="{{ action.description }}">
+        <label for="action-responsable-{{ action.id }}">Responsable</label>
+        <input type="text" id="action-responsable-{{ action.id }}" name="owner" value="{{ action.owner or '' }}">
+        <label for="action-echeance-{{ action.id }}">Échéance (AAAA-MM-JJ)</label>
+        <input type="date" id="action-echeance-{{ action.id }}" name="due_date"
+               value="{{ action.due_date.isoformat() if action.due_date else '' }}">
+        <label for="action-extrait-{{ action.id }}">Extrait de la source</label>
+        <input type="text" id="action-extrait-{{ action.id }}" name="quote" value="{{ action.quote }}">
+        <button type="submit">Enregistrer</button>
+      </form>
+      {% if not action.verified %}
+      <form method="post" action="/reunions/{{ meeting.id }}/actions/{{ action.id }}/confirmer">
+        <button type="submit">Confirmer</button>
+      </form>
+      {% endif %}
+      <form method="post" action="/reunions/{{ meeting.id }}/actions/{{ action.id }}/supprimer">
+        <button type="submit">Supprimer</button>
+      </form>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p>Aucune action relevée.</p>
+  {% endif %}
+
+  <h3>Points ouverts</h3>
+  {% if minutes.open_points %}
+  <ul class="points-ouverts">
+    {% for point in minutes.open_points %}
+    <li>{{ point }}</li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p>Aucun point ouvert.</p>
+  {% endif %}
+
+  <h3>Prochaine séance</h3>
+  <p>{{ minutes.next_meeting or "Non précisée." }}</p>
+
+  {% if is_draft %}
+  <form method="post" action="/reunions/{{ meeting.id }}/regenerer">
+    <button type="submit">Régénérer</button>
+  </form>
+  <form method="post" action="/reunions/{{ meeting.id }}/valider">
+    <button type="submit">Valider le compte rendu</button>
+  </form>
+  {% endif %}
+  {% endif %}
+</section>
+{% endblock %}
