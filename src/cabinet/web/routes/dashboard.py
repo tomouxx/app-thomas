@@ -145,10 +145,12 @@ def _count_drafts(session: Session) -> int:
 
 
 def _count_actions(session: Session) -> int:
-    """Actions ouvertes."""
+    """Actions ouvertes de comptes rendus validés (specs/08 §2.1, depuis V2-07)."""
     return (
         session.scalar(
-            select(func.count(ActionItem.id)).where(ActionItem.status == ActionStatus.OUVERT)
+            select(func.count(ActionItem.id))
+            .join(Minutes, ActionItem.minutes_id == Minutes.id)
+            .where(ActionItem.status == ActionStatus.OUVERT, Minutes.status == DocStatus.VALIDE)
         )
         or 0
     )

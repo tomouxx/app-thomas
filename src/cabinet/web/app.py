@@ -18,6 +18,7 @@ from starlette.responses import Response
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from cabinet.db.base import init_db
+from cabinet.web.routes import actions as routes_actions
 from cabinet.web.routes import dashboard as routes_dashboard
 from cabinet.web.routes import drafts as routes_drafts
 from cabinet.web.routes import inbox as routes_inbox
@@ -72,6 +73,7 @@ def create_app() -> FastAPI:
     app.include_router(routes_dashboard.router)
     app.include_router(routes_inbox.router)
     app.include_router(routes_meetings.router)
+    app.include_router(routes_actions.router)
     # FastAPI 0.165 n'expose plus les routes d'un routeur inclus dans
     # `app.routes` : celles des brouillons sont ajoutées une à une, pour que
     # le contrat puisse les énumérer (tests/contrats/test_v1_07_brouillons.py).

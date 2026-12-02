@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+
+{% block titre %}Actions — Cabinet{% endblock %}
+
+{% block contenu %}
+<h1>Actions</h1>
+
+<form method="get" action="/actions">
+  <label for="filtre-etat">État</label>
+  <select id="filtre-etat" name="etat">
+    <option value="ouvert" {% if etat == "ouvert" %}selected{% endif %}>Ouvertes</option>
+    <option value="fait" {% if etat == "fait" %}selected{% endif %}>Faites</option>
+  </select>
+
+  <label for="filtre-serie">Série</label>
+  <select id="filtre-serie" name="serie">
+    <option value="">Toutes</option>
+    {% for option in series_options %}
+    <option value="{{ option.id }}" {% if serie == option.id %}selected{% endif %}>{{ option.label }}</option>
+    {% endfor %}
+  </select>
+
+  <label for="filtre-responsable">Responsable</label>
+  <input type="text" id="filtre-responsable" name="responsable" value="{{ responsable }}">
+
+  <label for="filtre-retard">En retard</label>
+  <input type="checkbox" id="filtre-retard" name="retard" value="1" {% if retard %}checked{% endif %}>
+
+  <button type="submit">Filtrer</button>
+</form>
+
+<section aria-label="Actions">
+  {% if actions %}
+  <ul class="actions">
+    {% for action in actions %}
+    <li>
+      <p>{{ action.description }}</p>
+      <p class="action-meta">Responsable : {{ action.owner_label }} — Échéance :
+        {{ action.due_label }}</p>
+      <form method="post" action="/actions/{{ action.id }}">
+        <label for="action-responsable-{{ action.id }}">Responsable</label>
+        <input type="text" id="action-responsable-{{ action.id }}" name="owner"
+               value="{{ action.owner_value }}">
+        <label for="action-echeance-{{ action.id }}">Échéance (AAAA-MM-JJ)</label>
+        <input type="date" id="action-echeance-{{ action.id }}" name="due_date"
+               value="{{ action.due_value }}">
+        <button type="submit">Enregistrer</button>
+      </form>
+      {% if etat == "ouvert" %}
+      <form method="post" action="/actions/{{ action.id }}/clore">
+        <button type="submit">Clore</button>
+      </form>
+      {% else %}
+      <form method="post" action="/actions/{{ action.id }}/rouvrir">
+        <button type="submit">Rouvrir</button>
+      </form>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p>Aucune action à afficher.</p>
+  {% endif %}
+</section>
+
+<section aria-label="Décisions récentes">
+  <h2>Décisions des trois dernières réunions validées</h2>
+  {% if sections %}
+  {% for section in sections %}
+  <h3>{{ section.label }}</h3>
+  {% for meeting in section.meetings %}
+  <p class="reunion"><a href="/reunions/{{ meeting.id }}">{{ meeting.title }}</a> —
+    {{ meeting.date_label }}</p>
+  {% if meeting.decisions %}
+  <ul class="decisions">
+    {% for decision in meeting.decisions %}
+    <li>{{ decision }}</li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p>Aucune décision relevée.</p>
+  {% endif %}
+  {% endfor %}
+  {% endfor %}
+  {% else %}
+  <p>Aucune réunion validée pour l'instant.</p>
+  {% endif %}
+</section>
+{% endblock %}
