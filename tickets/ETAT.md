@@ -23,7 +23,7 @@ Tenu par `scripts/boucle_executant.py`. États possibles : à faire, fait, bloqu
 | V2-04 | Agent de compte rendu, extraction structurée | V2-01 | fait | 1 | 1cc86bc |
 | V2-05 | Vérification des extraits | V2-04 | fait | 1 | 667bf77 |
 | V2-06 | Page réunion, rendu et validation du compte rendu | V2-05, V1-07, V2-03 | fait | 2 | a39bc94 |
-| V2-07 | Actions et décisions | V2-06 | fait | 1 |  |
+| V2-07 | Actions et décisions | V2-06 | fait | 1 | 6f68232 |
 | V2-08 | Fiche de préparation | V2-07 | à faire | 0 | |
 | V2-09 | Sources longues | V2-06 | à faire | 0 |  |
 | V3-01 | Référentiel d'équipe et jours attendus | V1-01 | à faire | 0 | |
